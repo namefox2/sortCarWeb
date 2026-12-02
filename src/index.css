@@ -74,3 +74,17 @@ tr.hit td { background: #fff8e1; }
 .load-list li { padding: 2px 4px; border-radius: 4px; }
 .load-list li.hit { background: #fff8e1; }
 .footer { text-align: center; color: #9aa5b1; font-size: .8rem; padding: 16px; }
+button:disabled { opacity: .4; cursor: default; }
+.print-only { display: none; }
+
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  body { background: #fff; font-size: 11px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .header, .inputs, .footer, .no-print { display: none !important; }
+  .print-only { display: inline; }
+  .main { padding: 0; max-width: none; }
+  .card { box-shadow: none; padding: 0; }
+  .trucks { grid-template-columns: repeat(2, 1fr); }
+  .truck-card, tr, .stats { break-inside: avoid; }
+  .layout-svg { max-height: 180px; }
+}

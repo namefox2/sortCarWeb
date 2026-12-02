@@ -1,4 +1,5 @@
 import type { Cargo, DispatchResult } from '../types'
+import { stackedCount } from '../lib/dispatch'
 import { TruckLayout } from './TruckLayout'
 
 interface Props {
@@ -33,7 +34,7 @@ export function Results({ result, cargo, margin, query, colorOf }: Props) {
   const byType = new Map<string, number>()
   for (const t of trucks) byType.set(t.vehicle.name, (byType.get(t.vehicle.name) ?? 0) + 1)
 
-  const stackedSlots = trucks.reduce((s, t) => s + t.placements.filter((p) => p.layers === 2).length, 0)
+  const stackedSlots = trucks.reduce((s, t) => s + t.placements.filter((p) => p.topId).length, 0)
   const unplacedTotal = Object.values(result.unplaced).reduce((a, b) => a + b, 0)
 
   return (
@@ -68,7 +69,7 @@ export function Results({ result, cargo, margin, query, colorOf }: Props) {
               <th>크기 (L×W×H)</th>
               <th>수량</th>
               <th>최소 차종</th>
-              <th>2단 가능 차종</th>
+              <th>같은 화물 2단 가능 차종</th>
               <th>배정 차량</th>
             </tr>
           </thead>
@@ -92,10 +93,10 @@ export function Results({ result, cargo, margin, query, colorOf }: Props) {
                   </td>
                   <td>
                     {assigned.map((t) => {
-                      const stacked = t.placements.filter((p) => p.cargoId === c.id && p.layers === 2).length
+                      const stacked = stackedCount(t, c.id)
                       return (
                         <span key={t.no} className="chip">
-                          {truckLabel(t)} {t.counts[c.id]}개{stacked ? ` (2단 ${stacked}자리)` : ''}
+                          {truckLabel(t)} {t.counts[c.id]}개{stacked ? ` (2단 ${stacked}개)` : ''}
                         </span>
                       )
                     })}
@@ -132,13 +133,13 @@ export function Results({ result, cargo, margin, query, colorOf }: Props) {
             <ul className="load-list">
               {Object.entries(t.counts).map(([id, n]) => {
                 const c = cargo.find((x) => x.id === id)!
-                const stacked = t.placements.filter((p) => p.cargoId === id && p.layers === 2).length
+                const stacked = stackedCount(t, id)
                 return (
                   <li key={id} className={searching && cargoMatch(c) ? 'hit' : ''}>
                     <span className="swatch" style={{ background: colorOf(id) }} />
                     {c.name} {n}개
-                    {stacked > 0 && <span className="badge">2단 {stacked}자리</span>}
-                    {n - stacked * 2 > 0 && stacked > 0 && <span className="badge light">1단 {n - stacked * 2}</span>}
+                    {stacked > 0 && <span className="badge">2단 {stacked}</span>}
+                    {stacked > 0 && n - stacked > 0 && <span className="badge light">1단 {n - stacked}</span>}
                   </li>
                 )
               })}

@@ -21,15 +21,15 @@ export interface Cargo {
   stackable: boolean
 }
 
-/** 차량 바닥에 놓인 한 자리 (1단 또는 2단) */
+/** 차량 바닥에 놓인 한 자리: 하단 화물(cargoId) + 선택적으로 그 위에 쌓은 상단 화물(topId) */
 export interface Placement {
   cargoId: string
+  topId?: string
   x: number
   y: number
   w: number
   h: number
   rotated: boolean
-  layers: 1 | 2
 }
 
 export interface TruckLoad {

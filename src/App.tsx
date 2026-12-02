@@ -6,6 +6,7 @@ import { VehicleTable } from './components/VehicleTable'
 import { DEFAULT_MARGIN } from './defaults'
 import { cargoColor } from './lib/colors'
 import { dispatch } from './lib/dispatch'
+import { downloadCsv, today } from './lib/export'
 import { useLocalState } from './lib/useLocalState'
 import type { Cargo, Vehicle } from './types'
 
@@ -53,10 +54,20 @@ function App() {
           </section>
         </div>
 
-        <section className="card">
+        <section className="card result-card">
           <div className="card-head">
             <h2>③ 배차 결과</h2>
-            {query && <span className="muted small">“{query}” 검색 결과</span>}
+            <span className="print-only muted">출력일 {today()} · 여유 공간 {margin}cm</span>
+            <div className="row no-print" style={{ marginTop: 0 }}>
+              {query && <span className="muted small">“{query}” 검색 결과</span>}
+              <button disabled={result.trucks.length === 0} onClick={() => window.print()}>🖨 인쇄 / PDF</button>
+              <button
+                disabled={result.trucks.length === 0 && Object.keys(result.unplaced).length === 0}
+                onClick={() => downloadCsv(result, cargo, margin)}
+              >
+                ⬇ 엑셀(CSV)
+              </button>
+            </div>
           </div>
           {vehicles.filter((v) => v.enabled).length === 0 ? (
             <p className="placeholder">차량을 먼저 입력하세요.</p>

@@ -9,6 +9,12 @@ interface Usable {
   H: number
 }
 
+/** 바닥 한 자리: 하단 화물 + (선택) 상단 화물 */
+interface Unit {
+  bottom: Cargo
+  top?: Cargo
+}
+
 /** 최대적재 0 = 무게 제한 없음 */
 const weightLimit = (v: Vehicle) => (v.maxWeight > 0 ? v.maxWeight : Infinity)
 
@@ -25,20 +31,58 @@ const fitsSingle = (c: Cargo, u: Usable, v: Vehicle) =>
   Math.max(c.length, c.width) <= Math.max(u.L, u.W) &&
   c.weight <= weightLimit(v)
 
-/** 이 차량에서 2단 적재가 가능한지 */
-const canStack = (c: Cargo, u: Usable) => c.stackable && c.height * 2 <= u.H
+/** top을 bottom 위에 쌓을 수 있는지: 둘 다 2단 체크, 윗면이 아랫면 안에 들어가고, 높이 합이 적재 높이 이내 */
+const canStackOn = (top: Cargo, bottom: Cargo, u: Usable) =>
+  top.stackable &&
+  bottom.stackable &&
+  top.height + bottom.height <= u.H &&
+  ((top.length <= bottom.length && top.width <= bottom.width) ||
+    (top.width <= bottom.length && top.length <= bottom.width))
 
+const area = (c: Cargo) => c.length * c.width
 const total = (counts: Counts) => Object.values(counts).reduce((a, b) => a + b, 0)
+const unitWeight = (u: Unit) => u.bottom.weight + (u.top?.weight ?? 0)
+const unitVolume = (u: Unit) =>
+  area(u.bottom) * u.bottom.height + (u.top ? area(u.top) * u.top.height : 0)
 
-const SORTS: ((c: Cargo) => number)[] = [
-  (c) => c.length * c.width,
-  (c) => Math.max(c.length, c.width),
-  (c) => Math.min(c.length, c.width),
-  (c) => c.length + c.width,
+/**
+ * 화물 낱개 목록을 2단 묶음으로 짝짓기.
+ * 바닥 면적이 큰 화물부터 하단으로 두고, 그 위에 올릴 수 있는 것 중 가장 큰 화물을 상단으로 고름.
+ */
+function makeUnits(pieces: Cargo[], u: Usable): Unit[] {
+  const sorted = [...pieces].sort((a, b) => area(b) - area(a) || b.height - a.height)
+  const used = new Array(sorted.length).fill(false)
+  const units: Unit[] = []
+
+  for (let i = 0; i < sorted.length; i++) {
+    if (used[i]) continue
+    used[i] = true
+    const bottom = sorted[i]
+    let bestJ = -1
+    if (bottom.stackable) {
+      for (let j = i + 1; j < sorted.length; j++) {
+        if (used[j] || !canStackOn(sorted[j], bottom, u)) continue
+        if (bestJ < 0 || area(sorted[j]) > area(sorted[bestJ])) bestJ = j
+        if (area(sorted[j]) === area(bottom)) break // 같은 크기면 더 좋은 짝은 없음
+      }
+    }
+    if (bestJ >= 0) {
+      used[bestJ] = true
+      units.push({ bottom, top: sorted[bestJ] })
+    } else {
+      units.push({ bottom })
+    }
+  }
+  return units
+}
+
+const SORTS: ((u: Unit) => number)[] = [
+  (u) => area(u.bottom),
+  (u) => Math.max(u.bottom.length, u.bottom.width),
+  (u) => Math.min(u.bottom.length, u.bottom.width),
+  (u) => u.bottom.length + u.bottom.width,
 ]
 const HEURISTICS: Heuristic[] = ['bssf', 'baf', 'bl']
-
-type Unit = { c: Cargo; layers: 1 | 2 }
 
 function tryPack(units: Unit[], u: Usable, v: Vehicle, h: Heuristic) {
   const mr = new MaxRects(u.L, u.W, h)
@@ -47,18 +91,20 @@ function tryPack(units: Unit[], u: Usable, v: Vehicle, h: Heuristic) {
   let weight = 0
   let vol = 0
 
-  for (const unit of units) {
-    let layers = unit.layers
-    if (weight + unit.c.weight * layers > weightLimit(v)) {
-      if (layers === 2 && weight + unit.c.weight <= weightLimit(v)) layers = 1
+  for (const unit0 of units) {
+    let unit = unit0
+    if (weight + unitWeight(unit) > weightLimit(v)) {
+      // 무게 초과 시 상단을 빼고 하단만 실어 봄
+      if (unit.top && weight + unit.bottom.weight <= weightLimit(v)) unit = { bottom: unit.bottom }
       else continue
     }
-    const pos = mr.insert(unit.c.length, unit.c.width)
+    const pos = mr.insert(unit.bottom.length, unit.bottom.width)
     if (!pos) continue
-    placements.push({ cargoId: unit.c.id, ...pos, layers })
-    counts[unit.c.id] = (counts[unit.c.id] ?? 0) + layers
-    weight += unit.c.weight * layers
-    vol += unit.c.length * unit.c.width * unit.c.height * layers
+    placements.push({ cargoId: unit.bottom.id, topId: unit.top?.id, ...pos })
+    counts[unit.bottom.id] = (counts[unit.bottom.id] ?? 0) + 1
+    if (unit.top) counts[unit.top.id] = (counts[unit.top.id] ?? 0) + 1
+    weight += unitWeight(unit)
+    vol += unitVolume(unit)
   }
   return { placements, counts, weight, vol }
 }
@@ -66,34 +112,25 @@ function tryPack(units: Unit[], u: Usable, v: Vehicle, h: Heuristic) {
 /** 남은 화물을 한 차량에 최대한 싣기 */
 function packVehicle(v: Vehicle, cargo: Cargo[], remaining: Counts, margin: number): TruckLoad {
   const u = usable(v, margin)
-  const units: Unit[] = []
-
+  const pieces: Cargo[] = []
   for (const c of cargo) {
     const n = remaining[c.id] ?? 0
     if (n <= 0 || !fitsSingle(c, u, v)) continue
-    if (canStack(c, u)) {
-      for (let i = 0; i < Math.floor(n / 2); i++) units.push({ c, layers: 2 })
-      if (n % 2) units.push({ c, layers: 1 })
-    } else {
-      for (let i = 0; i < n; i++) units.push({ c, layers: 1 })
-    }
+    for (let i = 0; i < n; i++) pieces.push(c)
   }
+  const units = makeUnits(pieces, u)
+
   // 정렬 순서 × 배치 기준 조합을 모두 시도해서 가장 많이 싣는 배치를 채택
-  let best: { placements: Placement[]; counts: Counts; weight: number; vol: number } | null = null
+  let best: ReturnType<typeof tryPack> | null = null
   for (const sortKey of SORTS) {
-    const ordered = [...units].sort((a, b) => sortKey(b.c) - sortKey(a.c) || b.layers - a.layers)
+    const ordered = [...units].sort((a, b) => sortKey(b) - sortKey(a) || (b.top ? 1 : 0) - (a.top ? 1 : 0))
     for (const h of HEURISTICS) {
       const r = tryPack(ordered, u, v, h)
       if (!best || r.vol > best.vol) best = r
     }
   }
-  const { placements, counts, weight } = best!
-
+  const { placements, counts, weight, vol } = best!
   const floor = placements.reduce((s, p) => s + p.w * p.h, 0)
-  const volume = placements.reduce((s, p) => {
-    const c = cargo.find((x) => x.id === p.cargoId)!
-    return s + p.w * p.h * c.height * p.layers
-  }, 0)
 
   return {
     vehicle: v,
@@ -101,7 +138,7 @@ function packVehicle(v: Vehicle, cargo: Cargo[], remaining: Counts, margin: numb
     counts,
     totalWeight: weight,
     floorUsage: floor / (u.L * u.W),
-    volumeUsage: volume / (u.L * u.W * u.H),
+    volumeUsage: vol / (u.L * u.W * u.H),
   }
 }
 
@@ -121,13 +158,16 @@ export function dispatch(cargoIn: Cargo[], vehiclesIn: Vehicle[], margin: number
     .sort((a, b) => a.length * a.width * a.height - b.length * b.width * b.height || a.maxWeight - b.maxWeight)
 
   // 1. 화물별 크기 체크
-  const checks: CargoCheck[] = cargo.map((c) => ({
-    cargoId: c.id,
-    minVehicle: vehicles.find((v) => fitsSingle(c, usable(v, margin), v)) ?? null,
-    minStackVehicle: c.stackable
-      ? (vehicles.find((v) => fitsSingle(c, usable(v, margin), v) && canStack(c, usable(v, margin))) ?? null)
-      : null,
-  }))
+  const checks: CargoCheck[] = cargo.map((c) => {
+    const ok = (v: Vehicle) => fitsSingle(c, usable(v, margin), v)
+    return {
+      cargoId: c.id,
+      minVehicle: vehicles.find(ok) ?? null,
+      minStackVehicle: c.stackable
+        ? (vehicles.find((v) => ok(v) && canStackOn(c, c, usable(v, margin))) ?? null)
+        : null,
+    }
+  })
 
   const unplaced: Counts = {}
   const remaining: Counts = {}
@@ -181,3 +221,10 @@ export function dispatch(cargoIn: Cargo[], vehiclesIn: Vehicle[], margin: number
 
   return { trucks, checks, unplaced }
 }
+
+/** 트럭 안에서 해당 화물이 2단 묶음(하단 또는 상단)에 들어간 개수 */
+export const stackedCount = (load: TruckLoad, cargoId: string) =>
+  load.placements.reduce(
+    (s, p) => s + (p.topId ? (p.cargoId === cargoId ? 1 : 0) + (p.topId === cargoId ? 1 : 0) : 0),
+    0,
+  )
