@@ -6,13 +6,14 @@ import { VehicleTable } from './components/VehicleTable'
 import { DEFAULT_MARGIN } from './defaults'
 import { cargoColor } from './lib/colors'
 import { dispatch } from './lib/dispatch'
-import { downloadCsv, today } from './lib/export'
+import { downloadResult, today } from './lib/export'
 import { useLocalState } from './lib/useLocalState'
 import type { Cargo, Vehicle } from './types'
 
 function App() {
   const [vehicles, setVehicles] = useLocalState<Vehicle[]>('sortcar.vehicles', [])
   const [cargo, setCargo] = useLocalState<Cargo[]>('sortcar.cargo', [])
+  const [vehiclesLocked, setVehiclesLocked] = useLocalState<boolean>('sortcar.vehiclesLocked', false)
   const [margin, setMargin] = useLocalState<number>('sortcar.margin', DEFAULT_MARGIN)
   const [query, setQuery] = useState('')
 
@@ -26,7 +27,7 @@ function App() {
         <div className="search">
           <input
             type="search"
-            placeholder="화물명 · 차종 검색"
+            placeholder="물건이름 · 차량번호 검색"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -36,20 +37,20 @@ function App() {
       <main className="main">
         <div className="inputs">
           <section className="card">
-            <div className="card-head">
-              <h2>① 차량 적재함 (내측 치수)</h2>
-              <label className="margin">
-                여유 공간
-                <NumInput value={margin} width={56} onChange={setMargin} /> cm
-              </label>
-            </div>
-            <VehicleTable vehicles={vehicles} onChange={setVehicles} />
+            <VehicleTable
+              vehicles={vehicles}
+              onChange={setVehicles}
+              locked={vehiclesLocked}
+              onLockedChange={setVehiclesLocked}
+            />
+            <label className="margin">
+              여유 공간
+              <NumInput value={margin} width={56} onChange={setMargin} /> cm
+              <span className="muted small">(적재함 가로·세로·높이에서 각각 뺌)</span>
+            </label>
           </section>
 
           <section className="card">
-            <div className="card-head">
-              <h2>② 화물</h2>
-            </div>
             <CargoTable cargo={cargo} onChange={setCargo} query={query} />
           </section>
         </div>
@@ -63,9 +64,9 @@ function App() {
               <button disabled={result.trucks.length === 0} onClick={() => window.print()}>🖨 인쇄 / PDF</button>
               <button
                 disabled={result.trucks.length === 0 && Object.keys(result.unplaced).length === 0}
-                onClick={() => downloadCsv(result, cargo, margin)}
+                onClick={() => downloadResult(result, cargo, margin)}
               >
-                ⬇ 엑셀(CSV)
+                ⬇ 결과 엑셀
               </button>
             </div>
           </div>

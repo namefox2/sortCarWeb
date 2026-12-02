@@ -45,7 +45,7 @@ export function Results({ result, cargo, margin, query, colorOf }: Props) {
           <strong>{trucks.length}대</strong>
         </div>
         <div className="stat wide">
-          <span>차종별</span>
+          <span>차량별</span>
           <strong>
             {trucks.length === 0 ? '-' : [...byType].map(([name, n]) => `${name} ${n}대`).join(' · ')}
           </strong>
@@ -60,16 +60,16 @@ export function Results({ result, cargo, margin, query, colorOf }: Props) {
         </div>
       </div>
 
-      <h3>화물별 배차 현황</h3>
+      <h3>물건별 배차 현황</h3>
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>화물명</th>
-              <th>크기 (L×W×H)</th>
+              <th>물건이름</th>
+              <th>크기 (가로×세로×높이)</th>
               <th>수량</th>
-              <th>최소 차종</th>
-              <th>같은 화물 2단 가능 차종</th>
+              <th>들어가는 최소 차량</th>
+              <th>같은 물건 2단 가능 차량</th>
               <th>배정 차량</th>
             </tr>
           </thead>
@@ -106,7 +106,7 @@ export function Results({ result, cargo, margin, query, colorOf }: Props) {
               )
             })}
             {visibleCargo.length === 0 && (
-              <tr><td colSpan={6} className="placeholder center">{searching ? '검색 결과가 없습니다.' : '화물을 입력하세요.'}</td></tr>
+              <tr><td colSpan={6} className="placeholder center">{searching ? '검색 결과가 없습니다.' : '물건을 입력하세요.'}</td></tr>
             )}
           </tbody>
         </table>
@@ -144,7 +144,7 @@ export function Results({ result, cargo, margin, query, colorOf }: Props) {
                 )
               })}
             </ul>
-            <div className="muted small">총 무게 {t.totalWeight.toLocaleString()}kg</div>
+            {t.totalWeight > 0 && <div className="muted small">총 무게 {t.totalWeight.toLocaleString()}kg</div>}
           </div>
         ))}
       </div>

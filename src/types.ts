@@ -7,6 +7,8 @@ export interface Vehicle {
   height: number
   maxWeight: number
   enabled: boolean
+  /** 엑셀의 추가 열 (열 이름 → 값) */
+  extra?: Record<string, string>
 }
 
 /** 화물 한 종류 (치수 cm, 무게 kg/개) */
@@ -19,6 +21,8 @@ export interface Cargo {
   weight: number
   qty: number
   stackable: boolean
+  /** 엑셀의 추가 열 (열 이름 → 값) */
+  extra?: Record<string, string>
 }
 
 /** 차량 바닥에 놓인 한 자리: 하단 화물(cargoId) + 선택적으로 그 위에 쌓은 상단 화물(topId) */

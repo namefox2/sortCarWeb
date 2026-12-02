@@ -1,10 +1,6 @@
 import type { Cargo, DispatchResult } from '../types'
 import { stackedCount } from './dispatch'
-
-const cell = (v: string | number) => {
-  const s = String(v)
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
-}
+import { downloadXlsx } from './excel'
 
 export const today = () => {
   const d = new Date()
@@ -12,62 +8,59 @@ export const today = () => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
-/** 배차 결과를 엑셀에서 바로 열 수 있는 CSV(UTF-8 BOM)로 다운로드 */
-export function downloadCsv(result: DispatchResult, cargo: Cargo[], margin: number) {
-  const name = (id?: string) => cargo.find((c) => c.id === id)?.name ?? ''
-  const rows: (string | number)[][] = []
+type Rows = (string | number | null)[][]
 
-  rows.push(['배차 결과', today(), `여유 공간 ${margin}cm`])
-  rows.push([])
-  rows.push(['호차', '차종', '적재함(L×W×H cm)', '화물명', '화물 크기(L×W×H cm)', '수량', '2단 적재 수량', '1단 수량', '무게(kg)'])
+/** 배차 결과를 엑셀(.xlsx, 시트 여러 개)로 다운로드 */
+export function downloadResult(result: DispatchResult, cargo: Cargo[], margin: number) {
+  const name = (id?: string) => cargo.find((c) => c.id === id)?.name ?? ''
+  const truckNo = (i: number) => `${i + 1}호차`
+
+  const detail: Rows = [
+    ['호차', '차량번호', '적재함(가로×세로×높이)', '물건이름', '물건 크기(가로×세로×높이)', '수량', '2단 적재', '1단', '무게(kg)'],
+  ]
   result.trucks.forEach((t, i) => {
     for (const [id, n] of Object.entries(t.counts)) {
       const c = cargo.find((x) => x.id === id)!
       const st = stackedCount(t, id)
-      rows.push([
-        `${i + 1}호차`, t.vehicle.name,
+      detail.push([
+        truckNo(i), t.vehicle.name,
         `${t.vehicle.length}×${t.vehicle.width}×${t.vehicle.height}`,
         c.name, `${c.length}×${c.width}×${c.height}`,
-        n, st, n - st, c.weight * n,
+        n, st, n - st, c.weight * n || null,
       ])
     }
   })
-
-  const unplaced = Object.entries(result.unplaced)
-  if (unplaced.length) {
-    rows.push([])
-    rows.push(['적재 불가 화물', '수량'])
-    for (const [id, n] of unplaced) rows.push([name(id), n])
+  for (const [id, n] of Object.entries(result.unplaced)) {
+    const c = cargo.find((x) => x.id === id)!
+    detail.push(['적재 불가', '', '', c.name, `${c.length}×${c.width}×${c.height}`, n, null, null, null])
   }
 
-  rows.push([])
-  rows.push(['차량별 요약'])
-  rows.push(['호차', '차종', '바닥 사용률', '부피 사용률', '총 무게(kg)', '2단 자리 수'])
-  result.trucks.forEach((t, i) =>
-    rows.push([
-      `${i + 1}호차`, t.vehicle.name,
+  const summary: Rows = [
+    ['호차', '차량번호', '바닥 사용률', '부피 사용률', '총 무게(kg)', '2단 자리 수', '실은 물건 수'],
+    ...result.trucks.map((t, i) => [
+      truckNo(i), t.vehicle.name,
       `${Math.round(t.floorUsage * 100)}%`, `${Math.round(t.volumeUsage * 100)}%`,
       t.totalWeight, t.placements.filter((p) => p.topId).length,
+      Object.values(t.counts).reduce((a, b) => a + b, 0),
     ]),
-  )
+    [],
+    ['출력일', today()],
+    ['여유 공간(cm)', margin],
+  ]
 
-  const stacks = result.trucks.flatMap((t, i) =>
-    t.placements.filter((p) => p.topId).map((p) => [`${i + 1}호차`, name(p.cargoId), name(p.topId)]),
-  )
-  if (stacks.length) {
-    rows.push([])
-    rows.push(['2단 적재 상세'])
-    rows.push(['호차', '하단 화물', '상단 화물'])
-    rows.push(...stacks)
-  }
+  const stacks: Rows = [
+    ['호차', '하단 물건', '상단 물건'],
+    ...result.trucks.flatMap((t, i) =>
+      t.placements.filter((p) => p.topId).map((p) => [truckNo(i), name(p.cargoId), name(p.topId)]),
+    ),
+  ]
 
-  const csv = '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n')
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `dispatch_${today()}.csv`
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return downloadXlsx(
+    [
+      { name: '배차결과', rows: detail, widths: [10, 14, 20, 18, 22, 7, 9, 7, 10] },
+      { name: '차량별요약', rows: summary, widths: [14, 14, 12, 12, 12, 12, 12] },
+      { name: '2단적재상세', rows: stacks, widths: [10, 18, 18] },
+    ],
+    `dispatch_${today()}.xlsx`,
+  )
 }
